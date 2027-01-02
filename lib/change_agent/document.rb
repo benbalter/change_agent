@@ -29,24 +29,14 @@ module ChangeAgent
 
     def save
       oid = repo.write contents, :blob
-      repo.index.add(path: path, oid: oid, mode: 0o100644)
-
-      Rugged::Commit.create repo,
-                            message: "Updating #{path}",
-                            parents: repo.empty? ? [] : [repo.head.target],
-                            tree: repo.index.write_tree(repo),
-                            update_ref: 'HEAD'
+      create_commit("Updating #{path}") { |index| index.add(path: path, oid: oid, mode: 0o100644) }
     end
     alias write save
 
     def delete(file = path)
-      repo.index.remove(file)
+      return false if repo.head_unborn?
 
-      Rugged::Commit.create repo,
-                            message: "Removing #{path}",
-                            parents: [repo.head.target],
-                            tree: repo.index.write_tree(repo),
-                            update_ref: 'HEAD'
+      create_commit("Removing #{path}") { |index| index.remove(file) }
     rescue Rugged::IndexError
       false
     end
@@ -56,6 +46,21 @@ module ChangeAgent
     end
 
     private
+
+    # Build each commit from the tree of its parent. `repo.index` is never written
+    # back to disk, so it can be missing keys saved elsewhere or merged by a pull
+    def create_commit(message)
+      head = repo.head.target unless repo.empty?
+      index = Rugged::Index.new
+      index.read_tree(head.tree) if head
+      yield index
+
+      Rugged::Commit.create repo,
+                            message: message,
+                            parents: [head].compact,
+                            tree: index.write_tree(repo),
+                            update_ref: 'HEAD'
+    end
 
     def blob_contents
       tree = repo.head.target.tree

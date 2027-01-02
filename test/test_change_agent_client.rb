@@ -71,4 +71,34 @@ class TestChangeAgentClient < Minitest::Test
     @client.set 'foo', '§'
     assert_equal '§', @client.get('foo')
   end
+
+  should 'keep existing keys when setting a value in a reopened repo' do
+    @client.set 'foo', 'bar'
+
+    reopened = ChangeAgent::Client.new(tempdir)
+    reopened.set 'baz', 'qux'
+
+    assert_equal 'bar', reopened.get('foo')
+    assert_equal 'qux', reopened.get('baz')
+  end
+
+  should 'keep keys committed since the last set' do
+    @client.set 'foo', 'bar'
+    ChangeAgent::Client.new(tempdir).set 'baz', 'qux'
+    @client.set 'foo', 'updated'
+
+    assert_equal 'updated', @client.get('foo')
+    assert_equal 'qux', @client.get('baz')
+  end
+
+  should 'delete only the given key in a reopened repo' do
+    @client.set 'foo', 'bar'
+    @client.set 'baz', 'qux'
+
+    reopened = ChangeAgent::Client.new(tempdir)
+    assert reopened.delete('foo')
+
+    refute reopened.get('foo')
+    assert_equal 'qux', reopened.get('baz')
+  end
 end
